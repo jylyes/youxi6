@@ -1,0 +1,1345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>火柴人打斗 - 涛哥 VS 海子哥</title>
+    <style>
+        :root {
+            --bg: #1a1a2e;
+            --panel-bg: #16213e;
+            --gold: #f0c040;
+            --blue: #40a8f0;
+            --text: #e0e0e0;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: var(--bg);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            background: radial-gradient(ellipse at center, #1a1a2e 0%, #0a0a18 100%);
+        }
+
+        .game-wrapper {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .game-title {
+            color: #ffffff;
+            font-size: 2rem;
+            font-weight: 900;
+            letter-spacing: 4px;
+            text-shadow: 0 0 30px rgba(240, 192, 64, 0.6), 0 0 60px rgba(64, 168, 240, 0.4);
+            text-align: center;
+            pointer-events: none;
+        }
+
+        .game-title .tao {
+            color: #f0c040;
+        }
+        .game-title .vs-text {
+            color: #ff6b6b;
+            font-size: 1.5rem;
+            margin: 0 6px;
+        }
+        .game-title .hai {
+            color: #40a8f0;
+        }
+
+        canvas {
+            border-radius: 16px;
+            cursor: pointer;
+            box-shadow:
+                0 0 40px rgba(0, 0, 0, 0.6),
+                0 0 80px rgba(64, 168, 240, 0.15),
+                0 0 120px rgba(240, 192, 64, 0.1),
+                inset 0 0 0 2px rgba(255, 255, 255, 0.05);
+            display: block;
+            max-width: 100vw;
+            max-height: 70vh;
+            background: #1c1c30;
+        }
+
+        .controls-hint {
+            display: flex;
+            gap: 30px;
+            color: #aaa;
+            font-size: 0.85rem;
+            letter-spacing: 1px;
+            flex-wrap: wrap;
+            justify-content: center;
+            pointer-events: none;
+        }
+        .controls-hint span {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 6px 14px;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        .controls-hint .key {
+            color: #fff;
+            font-weight: 700;
+            background: rgba(255, 255, 255, 0.15);
+            padding: 2px 8px;
+            border-radius: 4px;
+            margin: 0 2px;
+            font-size: 0.8rem;
+        }
+
+        @media (max-width: 768px) {
+            .game-title {
+                font-size: 1.3rem;
+                letter-spacing: 2px;
+            }
+            canvas {
+                max-width: 98vw;
+                max-height: 55vh;
+                border-radius: 10px;
+            }
+            .controls-hint {
+                gap: 10px;
+                font-size: 0.7rem;
+            }
+            .controls-hint span {
+                padding: 4px 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-wrapper">
+        <div class="game-title">
+            <span class="tao">🔥 涛哥</span>
+            <span class="vs-text">⚡VS⚡</span>
+            <span class="hai">海子哥 💧</span>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+        <div class="controls-hint">
+            <span><span class="key">A</span><span class="key">D</span> 移动</span>
+            <span><span class="key">W</span> 跳跃</span>
+            <span><span class="key">J</span> 拳击</span>
+            <span><span class="key">K</span> 踢腿</span>
+            <span>点击选择战士</span>
+        </div>
+    </div>
+
+    <script>
+        (function() {
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+
+            // Canvas 尺寸
+            const W = 1000;
+            const H = 550;
+            canvas.width = W;
+            canvas.height = H;
+
+            // 响应式缩放
+            function resizeCanvas() {
+                const maxW = Math.min(window.innerWidth * 0.95, 1000);
+                const maxH = Math.min(window.innerHeight * 0.62, 550);
+                const scale = Math.min(maxW / W, maxH / H);
+                canvas.style.width = (W * scale) + 'px';
+                canvas.style.height = (H * scale) + 'px';
+            }
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+
+            // 游戏状态
+            const STATE = { SELECT: 'select', FIGHT: 'fight', END: 'end' };
+            let gameState = STATE.SELECT;
+            let playerChoice = null; // 'tao' 或 'hai'
+            let winner = null;
+            let screenShake = 0;
+            let shakeX = 0;
+            let shakeY = 0;
+
+            // 地面
+            const GROUND_Y = 435;
+
+            // 粒子系统
+            let particles = [];
+
+            function spawnParticles(x, y, count, color, spread) {
+                for (let i = 0; i < count; i++) {
+                    particles.push({
+                        x: x,
+                        y: y,
+                        vx: (Math.random() - 0.5) * spread,
+                        vy: -(Math.random() * 6 + 3),
+                        life: 1.0,
+                        decay: 0.02 + Math.random() * 0.05,
+                        size: 2 + Math.random() * 4,
+                        color: color,
+                    });
+                }
+            }
+
+            function updateParticles() {
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.25;
+                    p.life -= p.decay;
+                    if (p.life <= 0) particles.splice(i, 1);
+                }
+            }
+
+            function drawParticles(ctx) {
+                for (const p of particles) {
+                    const alpha = p.life;
+                    ctx.fillStyle = p.color.replace('1)', `${alpha})`).replace('rgb',
+                        'rgba');
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // 火柴人类
+            class Stickman {
+                constructor(name, x, groundY, facingRight, colorTheme) {
+                    this.name = name;
+                    this.x = x;
+                    this.y = groundY; // 脚底Y坐标
+                    this.groundY = groundY;
+                    this.facingRight = facingRight;
+                    this.colorTheme = colorTheme; // { main, glow, nameColor }
+                    this.vx = 0;
+                    this.vy = 0;
+                    this.hp = 100;
+                    this.maxHp = 100;
+                    this.width = 30;
+
+                    // 动画状态
+                    this.state = 'idle'; // idle | walk | jump | punch | kick | hurt | dead
+                    this.stateTimer = 0;
+                    this.stateDuration = 0;
+                    this.animFrame = 0;
+                    this.walkCycle = 0;
+
+                    // 攻击
+                    this.attackCooldown = 0;
+                    this.attackHitbox = null; // { x, y, w, h } 或 null
+                    this.attackDamage = 0;
+                    this.isAttacking = false;
+                    this.attackType = null;
+
+                    // 受伤
+                    this.hurtFlash = 0;
+                    this.invincible = 0;
+                    this.knockbackVx = 0;
+
+                    // 用于AI
+                    this.aiTimer = 0;
+                    this.aiAction = 'idle';
+                    this.aiCooldown = 0;
+                }
+
+                reset(x) {
+                    this.x = x;
+                    this.y = this.groundY;
+                    this.vx = 0;
+                    this.vy = 0;
+                    this.hp = this.maxHp;
+                    this.state = 'idle';
+                    this.stateTimer = 0;
+                    this.attackCooldown = 0;
+                    this.attackHitbox = null;
+                    this.isAttacking = false;
+                    this.hurtFlash = 0;
+                    this.invincible = 0;
+                    this.knockbackVx = 0;
+                    this.aiTimer = 0;
+                    this.aiAction = 'idle';
+                    this.aiCooldown = 0;
+                    this.walkCycle = 0;
+                }
+
+                getHeadCenter() {
+                    const footY = this.y;
+                    const headCY = footY - 100;
+                    return { x: this.x, y: headCY };
+                }
+
+                getBodyBox() {
+                    return {
+                        x: this.x - 12,
+                        y: this.y - 90,
+                        w: 24,
+                        h: 90,
+                    };
+                }
+
+                startAttack(type) {
+                    if (this.attackCooldown > 0) return;
+                    if (this.state === 'hurt' || this.state === 'dead') return;
+                    if (this.state === 'punch' || this.state === 'kick') return;
+
+                    this.isAttacking = true;
+                    this.attackType = type;
+                    if (type === 'punch') {
+                        this.state = 'punch';
+                        this.stateTimer = 14;
+                        this.stateDuration = 14;
+                        this.attackCooldown = 20;
+                        this.attackDamage = 8 + Math.floor(Math.random() * 7); // 8-14
+                    } else if (type === 'kick') {
+                        this.state = 'kick';
+                        this.stateTimer = 20;
+                        this.stateDuration = 20;
+                        this.attackCooldown = 28;
+                        this.attackDamage = 14 + Math.floor(Math.random() * 9); // 14-22
+                    }
+                    this.attackHitbox = null;
+                }
+
+                updateAttackHitbox() {
+                    if (!this.isAttacking) {
+                        this.attackHitbox = null;
+                        return;
+                    }
+                    const dir = this.facingRight ? 1 : -1;
+                    let hb = null;
+                    const progress = 1 - (this.stateTimer / this.stateDuration);
+
+                    if (this.attackType === 'punch') {
+                        // 活跃帧在动画的30%-60%
+                        if (progress > 0.25 && progress < 0.65) {
+                            const handX = this.x + dir * 40;
+                            const handY = this.y - 82;
+                            hb = { x: handX - 14, y: handY - 10, w: 28, h: 22 };
+                        }
+                    } else if (this.attackType === 'kick') {
+                        // 活跃帧在动画的25%-60%
+                        if (progress > 0.22 && progress < 0.62) {
+                            const footX = this.x + dir * 48;
+                            const footY = this.y - 28;
+                            hb = { x: footX - 16, y: footY - 12, w: 34, h: 26 };
+                        }
+                    }
+                    this.attackHitbox = hb;
+                }
+
+                update() {
+                    // 冷却
+                    if (this.attackCooldown > 0) this.attackCooldown--;
+                    if (this.invincible > 0) this.invincible--;
+                    if (this.hurtFlash > 0) this.hurtFlash--;
+
+                    // 击退
+                    if (this.knockbackVx !== 0) {
+                        this.x += this.knockbackVx;
+                        this.knockbackVx *= 0.75;
+                        if (Math.abs(this.knockbackVx) < 0.3) this.knockbackVx = 0;
+                    }
+
+                    // 状态计时器
+                    if (this.stateTimer > 0) {
+                        this.stateTimer--;
+                        if (this.stateTimer <= 0) {
+                            if (this.state === 'punch' || this.state === 'kick') {
+                                this.state = 'idle';
+                                this.isAttacking = false;
+                                this.attackHitbox = null;
+                                this.attackType = null;
+                            }
+                            if (this.state === 'hurt') {
+                                this.state = 'idle';
+                            }
+                        }
+                    }
+
+                    // 更新攻击判定框
+                    this.updateAttackHitbox();
+
+                    // 物理
+                    if (this.y < this.groundY) {
+                        this.vy += 0.7;
+                        this.y += this.vy;
+                        if (this.y >= this.groundY) {
+                            this.y = this.groundY;
+                            this.vy = 0;
+                            if (this.state === 'jump') {
+                                this.state = 'idle';
+                            }
+                        }
+                    }
+
+                    // 水平移动
+                    if (this.state !== 'hurt' && this.state !== 'dead') {
+                        this.x += this.vx;
+                    }
+                    this.vx *= 0.85;
+                    if (Math.abs(this.vx) < 0.1) this.vx = 0;
+
+                    // 边界
+                    if (this.x < 70) this.x = 70;
+                    if (this.x > W - 70) this.x = W - 70;
+
+                    // 更新行走动画
+                    if (this.state === 'walk') {
+                        this.walkCycle += 0.18;
+                    }
+                }
+
+                jump() {
+                    if (this.y < this.groundY) return;
+                    if (this.state === 'hurt' || this.state === 'dead') return;
+                    if (this.state === 'punch' || this.state === 'kick') return;
+                    this.vy = -13;
+                    this.y -= 2;
+                    this.state = 'jump';
+                    this.stateTimer = 0;
+                }
+
+                move(dir) {
+                    if (this.state === 'hurt' || this.state === 'dead') return;
+                    if (this.state === 'punch' || this.state === 'kick') return;
+                    this.vx = dir * 4.5;
+                    if (this.y >= this.groundY && this.state !== 'jump') {
+                        this.state = 'walk';
+                    }
+                }
+
+                stopMove() {
+                    if (this.state === 'walk') {
+                        this.state = 'idle';
+                    }
+                    this.vx *= 0.5;
+                }
+
+                takeDamage(dmg, knockbackDir) {
+                    if (this.invincible > 0) return;
+                    if (this.state === 'dead') return;
+                    this.hp -= dmg;
+                    if (this.hp < 0) this.hp = 0;
+                    this.hurtFlash = 10;
+                    this.invincible = 16;
+                    this.knockbackVx = knockbackDir * 7;
+                    if (this.hp <= 0) {
+                        this.state = 'dead';
+                        this.stateTimer = 60;
+                        this.isAttacking = false;
+                        this.attackHitbox = null;
+                    } else {
+                        this.state = 'hurt';
+                        this.stateTimer = 10;
+                        this.isAttacking = false;
+                        this.attackHitbox = null;
+                    }
+                    spawnParticles(this.x, this.y - 60, 8 + dmg,
+                        this.colorTheme.glow === '#f0c040' ? 'rgb(255,200,80)' : 'rgb(80,180,255)', 5);
+                }
+
+                draw(ctx, isHighlighted = false) {
+                    ctx.save();
+                    const footY = this.y;
+                    const dir = this.facingRight ? 1 : -1;
+
+                    // 受伤闪烁
+                    let bodyColor = '#ffffff';
+                    let outlineColor = 'rgba(255,255,255,0.9)';
+                    if (this.hurtFlash > 0 && this.hurtFlash % 3 < 2) {
+                        bodyColor = '#ff4444';
+                        outlineColor = 'rgba(255,60,60,1)';
+                    }
+                    if (this.state === 'dead') {
+                        bodyColor = '#888888';
+                        outlineColor = 'rgba(150,150,150,0.7)';
+                    }
+
+                    // 发光效果
+                    if (isHighlighted) {
+                        ctx.shadowColor = this.colorTheme.glow;
+                        ctx.shadowBlur = 20;
+                    } else {
+                        ctx.shadowColor = this.colorTheme.glow;
+                        ctx.shadowBlur = 6;
+                    }
+
+                    ctx.strokeStyle = bodyColor;
+                    ctx.lineWidth = 3.5;
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.fillStyle = bodyColor;
+
+                    // 头部
+                    const headCY = footY - 100;
+                    const headCX = this.x;
+                    ctx.beginPath();
+                    ctx.arc(headCX, headCY, 14, 0, Math.PI * 2);
+                    ctx.stroke();
+                    // 头部填充微弱
+                    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+                    ctx.fill();
+                    ctx.fillStyle = bodyColor;
+
+                    // 眼睛方向指示
+                    const eyeX = headCX + dir * 4;
+                    ctx.fillStyle = bodyColor;
+                    ctx.beginPath();
+                    ctx.arc(eyeX, headCY - 2, 3.5, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // 脖子到胯部（躯干）
+                    const neckY = headCY + 14;
+                    const hipY = footY - 40;
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, neckY);
+                    ctx.lineTo(this.x, hipY);
+                    ctx.stroke();
+
+                    // 肩膀
+                    const shoulderY = neckY + 10;
+
+                    // 手臂
+                    let armFrontX, armFrontY_elbow, armFrontY_hand;
+                    let armBackX, armBackY_elbow, armBackY_hand;
+
+                    const armTopY = shoulderY;
+
+                    if (this.state === 'punch') {
+                        const progress = 1 - (this.stateTimer / this.stateDuration);
+                        const extend = progress > 0.2 && progress < 0.7 ? 1 : 0.3;
+                        // 前手拳击
+                        armFrontX = this.x + dir * (18 + extend * 28);
+                        armFrontY_elbow = armTopY + 10;
+                        armFrontY_hand = armTopY + 5;
+                        // 后手
+                        armBackX = this.x - dir * 8;
+                        armBackY_elbow = armTopY + 20;
+                        armBackY_hand = armTopY + 35;
+                    } else if (this.state === 'kick') {
+                        const progress = 1 - (this.stateTimer / this.stateDuration);
+                        const lean = progress > 0.15 && progress < 0.6 ? 1 : 0;
+                        // 手臂后摆平衡
+                        armFrontX = this.x - dir * (6 + lean * 12);
+                        armFrontY_elbow = armTopY + 8;
+                        armFrontY_hand = armTopY + 18;
+                        armBackX = this.x - dir * (12 + lean * 18);
+                        armBackY_elbow = armTopY + 5;
+                        armBackY_hand = armTopY - 5;
+                    } else if (this.state === 'jump') {
+                        armFrontX = this.x + dir * 10;
+                        armFrontY_elbow = armTopY - 6;
+                        armFrontY_hand = armTopY - 15;
+                        armBackX = this.x - dir * 8;
+                        armBackY_elbow = armTopY + 5;
+                        armBackY_hand = armTopY - 5;
+                    } else if (this.state === 'walk') {
+                        const swing = Math.sin(this.walkCycle) * 12;
+                        armFrontX = this.x + dir * (8 + swing * 0.6);
+                        armFrontY_elbow = armTopY + 8;
+                        armFrontY_hand = armTopY + 20 + swing;
+                        armBackX = this.x - dir * (6 + swing * 0.5);
+                        armBackY_elbow = armTopY + 10;
+                        armBackY_hand = armTopY + 22 - swing;
+                    } else if (this.state === 'hurt') {
+                        armFrontX = this.x + dir * 6;
+                        armFrontY_elbow = armTopY + 15;
+                        armFrontY_hand = armTopY + 30;
+                        armBackX = this.x - dir * 4;
+                        armBackY_elbow = armTopY + 12;
+                        armBackY_hand = armTopY + 26;
+                    } else {
+                        // idle
+                        armFrontX = this.x + dir * 10;
+                        armFrontY_elbow = armTopY + 8;
+                        armFrontY_hand = armTopY + 22;
+                        armBackX = this.x - dir * 7;
+                        armBackY_elbow = armTopY + 10;
+                        armBackY_hand = armTopY + 26;
+                    }
+
+                    // 绘制后手
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, armTopY);
+                    ctx.lineTo(armBackX, armBackY_elbow);
+                    ctx.lineTo(armBackX, armBackY_hand);
+                    ctx.stroke();
+                    // 后手小圆
+                    ctx.beginPath();
+                    ctx.arc(armBackX, armBackY_hand, 4, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // 绘制前手
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, armTopY);
+                    ctx.lineTo(armFrontX, armFrontY_elbow);
+                    ctx.lineTo(armFrontX, armFrontY_hand);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.arc(armFrontX, armFrontY_hand, 4.5, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // 腿
+                    const kneeY = footY - 20;
+                    let frontFootX, frontKneeX, backFootX, backKneeX;
+
+                    if (this.state === 'kick') {
+                        const progress = 1 - (this.stateTimer / this.stateDuration);
+                        const extend = progress > 0.2 && progress < 0.65 ? 1 : 0.15;
+                        // 前腿踢出
+                        frontKneeX = this.x + dir * (10 + extend * 20);
+                        frontFootX = this.x + dir * (14 + extend * 38);
+                        backKneeX = this.x - dir * 6;
+                        backFootX = this.x - dir * 10;
+                    } else if (this.state === 'jump') {
+                        frontKneeX = this.x + dir * 6;
+                        frontFootX = this.x + dir * 4;
+                        backKneeX = this.x - dir * 5;
+                        backFootX = this.x - dir * 7;
+                    } else if (this.state === 'walk') {
+                        const swing = Math.sin(this.walkCycle) * 14;
+                        frontKneeX = this.x + dir * (4 + swing * 0.7);
+                        frontFootX = this.x + dir * (3 + swing);
+                        backKneeX = this.x - dir * (3 - swing * 0.6);
+                        backFootX = this.x - dir * (4 - swing * 0.8);
+                    } else if (this.state === 'hurt') {
+                        frontKneeX = this.x + dir * 3;
+                        frontFootX = this.x + dir * 2;
+                        backKneeX = this.x - dir * 5;
+                        backFootX = this.x - dir * 8;
+                    } else {
+                        frontKneeX = this.x + dir * 5;
+                        frontFootX = this.x + dir * 9;
+                        backKneeX = this.x - dir * 5;
+                        backFootX = this.x - dir * 9;
+                    }
+
+                    // 后腿
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, hipY);
+                    ctx.lineTo(backKneeX, kneeY);
+                    ctx.lineTo(backFootX, footY);
+                    ctx.stroke();
+
+                    // 前腿
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, hipY);
+                    ctx.lineTo(frontKneeX, kneeY);
+                    ctx.lineTo(frontFootX, footY);
+                    ctx.stroke();
+
+                    // 脚部小标记
+                    ctx.fillStyle = bodyColor;
+                    ctx.beginPath();
+                    ctx.arc(frontFootX, footY, 3.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(backFootX, footY, 3.5, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.restore();
+
+                    // 绘制攻击判定框（调试用，透明）
+                    if (this.attackHitbox && false) { // 设为true可调试
+                        ctx.strokeStyle = 'rgba(255,0,0,0.7)';
+                        ctx.lineWidth = 2;
+                        ctx.setLineDash([4, 4]);
+                        ctx.strokeRect(this.attackHitbox.x, this.attackHitbox.y, this.attackHitbox.w, this.attackHitbox
+                            .h);
+                        ctx.setLineDash([]);
+                    }
+                }
+
+                drawNameAndHP(ctx, offsetY) {
+                    const headCY = this.y - 100;
+                    const nameY = headCY - 38 + offsetY;
+
+                    // 名字阴影
+                    ctx.font = 'bold 22px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+                    ctx.fillText(this.name, this.x + 1, nameY + 1);
+
+                    // 名字主体
+                    const nameGrad = ctx.createLinearGradient(this.x - 40, nameY - 16, this.x + 40, nameY + 5);
+                    if (this.colorTheme.glow === '#f0c040') {
+                        nameGrad.addColorStop(0, '#ffe08a');
+                        nameGrad.addColorStop(0.5, '#f0c040');
+                        nameGrad.addColorStop(1, '#d4941a');
+                    } else {
+                        nameGrad.addColorStop(0, '#a0d8ff');
+                        nameGrad.addColorStop(0.5, '#40a8f0');
+                        nameGrad.addColorStop(1, '#1a70c0');
+                    }
+                    ctx.fillStyle = nameGrad;
+                    ctx.fillText(this.name, this.x, nameY);
+
+                    // 名字发光
+                    ctx.shadowColor = this.colorTheme.glow;
+                    ctx.shadowBlur = 12;
+                    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+                    ctx.fillText(this.name, this.x, nameY);
+                    ctx.shadowBlur = 0;
+
+                    // HP条背景
+                    const hpBarW = 70;
+                    const hpBarH = 8;
+                    const hpBarX = this.x - hpBarW / 2;
+                    const hpBarY = nameY + 8;
+
+                    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+                    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.roundRect(hpBarX - 1, hpBarY - 1, hpBarW + 2, hpBarH + 2, 4);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // HP条填充
+                    const hpRatio = this.hp / this.maxHp;
+                    let hpColor;
+                    if (hpRatio > 0.6) hpColor = '#4cff4c';
+                    else if (hpRatio > 0.3) hpColor = '#ffcc00';
+                    else hpColor = '#ff3333';
+
+                    const hpFillW = hpBarW * hpRatio;
+                    const hpGrad = ctx.createLinearGradient(hpBarX, 0, hpBarX + hpBarW, 0);
+                    hpGrad.addColorStop(0, hpColor);
+                    hpGrad.addColorStop(1, hpColor.replace('ff', 'dd'));
+                    ctx.fillStyle = hpGrad;
+                    ctx.beginPath();
+                    ctx.roundRect(hpBarX, hpBarY, hpFillW, hpBarH, 3);
+                    ctx.fill();
+
+                    // HP数字
+                    ctx.font = 'bold 11px "PingFang SC","Microsoft YaHei",sans-serif';
+                    ctx.fillStyle = '#fff';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(Math.ceil(this.hp), this.x, hpBarY + hpBarH + 14);
+                }
+            }
+
+            // 创建两个火柴人
+            const taoGe = new Stickman('涛哥', 220, GROUND_Y, true, { main: '#fff', glow: '#f0c040', nameColor: '#f0c040' });
+            const haiZiGe = new Stickman('海子哥', 780, GROUND_Y, false, { main: '#fff', glow: '#40a8f0',
+                nameColor: '#40a8f0' });
+
+            let player = null;
+            let ai = null;
+
+            // 输入
+            const keys = {};
+            window.addEventListener('keydown', (e) => {
+                keys[e.key.toLowerCase()] = true;
+                keys[e.key] = true;
+                e.preventDefault();
+            });
+            window.addEventListener('keyup', (e) => {
+                keys[e.key.toLowerCase()] = false;
+                keys[e.key] = false;
+                e.preventDefault();
+            });
+
+            // 鼠标点击处理
+            canvas.addEventListener('click', (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = W / rect.width;
+                const scaleY = H / rect.height;
+                const mx = (e.clientX - rect.left) * scaleX;
+                const my = (e.clientY - rect.top) * scaleY;
+
+                if (gameState === STATE.SELECT) {
+                    // 检测点击了哪个火柴人
+                    const taoBounds = { x: 150, y: 180, w: 280, h: 280 };
+                    const haiBounds = { x: 570, y: 180, w: 280, h: 280 };
+
+                    if (mx >= taoBounds.x && mx <= taoBounds.x + taoBounds.w &&
+                        my >= taoBounds.y && my <= taoBounds.y + taoBounds.h) {
+                        selectCharacter('tao');
+                    } else if (mx >= haiBounds.x && mx <= haiBounds.x + haiBounds.w &&
+                        my >= haiBounds.y && my <= haiBounds.y + haiBounds.h) {
+                        selectCharacter('hai');
+                    }
+                } else if (gameState === STATE.END) {
+                    // 点击重新开始
+                    const restartBounds = { x: W / 2 - 100, y: H / 2 + 30, w: 200, h: 50 };
+                    if (mx >= restartBounds.x && mx <= restartBounds.x + restartBounds.w &&
+                        my >= restartBounds.y && my <= restartBounds.y + restartBounds.h) {
+                        restartGame();
+                    }
+                }
+            });
+
+            canvas.addEventListener('mousemove', (e) => {
+                const rect = canvas.getBoundingClientRect();
+                const scaleX = W / rect.width;
+                const scaleY = H / rect.height;
+                const mx = (e.clientX - rect.left) * scaleX;
+                const my = (e.clientY - rect.top) * scaleY;
+
+                if (gameState === STATE.SELECT) {
+                    const taoBounds = { x: 150, y: 180, w: 280, h: 280 };
+                    const haiBounds = { x: 570, y: 180, w: 280, h: 280 };
+                    const overTao = mx >= taoBounds.x && mx <= taoBounds.x + taoBounds.w &&
+                        my >= taoBounds.y && my <= taoBounds.y + taoBounds.h;
+                    const overHai = mx >= haiBounds.x && mx <= haiBounds.x + haiBounds.w &&
+                        my >= haiBounds.y && my <= haiBounds.y + haiBounds.h;
+                    if (overTao || overHai) {
+                        canvas.style.cursor = 'pointer';
+                    } else {
+                        canvas.style.cursor = 'default';
+                    }
+                } else if (gameState === STATE.END) {
+                    const restartBounds = { x: W / 2 - 100, y: H / 2 + 30, w: 200, h: 50 };
+                    const overRestart = mx >= restartBounds.x && mx <= restartBounds.x + restartBounds.w &&
+                        my >= restartBounds.y && my <= restartBounds.y + restartBounds.h;
+                    canvas.style.cursor = overRestart ? 'pointer' : 'default';
+                } else {
+                    canvas.style.cursor = 'default';
+                }
+            });
+
+            function selectCharacter(choice) {
+                playerChoice = choice;
+                if (choice === 'tao') {
+                    player = taoGe;
+                    ai = haiZiGe;
+                } else {
+                    player = haiZiGe;
+                    ai = taoGe;
+                }
+                player.reset(player === taoGe ? 220 : 780);
+                ai.reset(ai === taoGe ? 220 : 780);
+                gameState = STATE.FIGHT;
+                winner = null;
+                particles = [];
+                screenShake = 0;
+            }
+
+            function restartGame() {
+                gameState = STATE.SELECT;
+                playerChoice = null;
+                player = null;
+                ai = null;
+                winner = null;
+                taoGe.reset(220);
+                haiZiGe.reset(780);
+                particles = [];
+                screenShake = 0;
+                shakeX = 0;
+                shakeY = 0;
+            }
+
+            // AI逻辑
+            function updateAI() {
+                if (!ai || !player) return;
+                if (ai.state === 'dead' || player.state === 'dead') return;
+
+                ai.aiCooldown--;
+                if (ai.aiCooldown > 0 && ai.aiAction !== 'attack') return;
+
+                const dx = player.x - ai.x;
+                const dist = Math.abs(dx);
+                const dirToPlayer = dx > 0 ? 1 : -1;
+
+                // AI面朝玩家
+                if (ai === taoGe) {
+                    ai.facingRight = dx > 0;
+                } else {
+                    ai.facingRight = dx < 0;
+                }
+
+                const closeRange = 55;
+                const midRange = 130;
+                const farRange = 250;
+
+                // 决策
+                if (dist < closeRange && ai.attackCooldown <= 0 && ai.aiCooldown <= 0) {
+                    // 近距离：攻击
+                    const roll = Math.random();
+                    if (roll < 0.55) {
+                        ai.startAttack('punch');
+                        ai.aiAction = 'attack';
+                        ai.aiCooldown = 15 + Math.floor(Math.random() * 20);
+                    } else if (roll < 0.85) {
+                        ai.startAttack('kick');
+                        ai.aiAction = 'attack';
+                        ai.aiCooldown = 20 + Math.floor(Math.random() * 25);
+                    } else {
+                        // 后退
+                        ai.vx = -dirToPlayer * 3;
+                        ai.aiAction = 'retreat';
+                        ai.aiCooldown = 10 + Math.floor(Math.random() * 15);
+                    }
+                } else if (dist < midRange && ai.attackCooldown <= 0 && ai.aiCooldown <= 0) {
+                    const roll = Math.random();
+                    if (roll < 0.35) {
+                        ai.startAttack(roll < 0.2 ? 'punch' : 'kick');
+                        ai.aiAction = 'attack';
+                        ai.aiCooldown = 18 + Math.floor(Math.random() * 22);
+                    } else if (roll < 0.6) {
+                        // 靠近
+                        ai.vx = dirToPlayer * 3.5;
+                        ai.aiAction = 'chase';
+                        ai.aiCooldown = 6 + Math.floor(Math.random() * 10);
+                    } else {
+                        ai.vx = -dirToPlayer * 2;
+                        ai.aiAction = 'retreat';
+                        ai.aiCooldown = 8 + Math.floor(Math.random() * 12);
+                    }
+                } else if (dist < farRange) {
+                    // 中远距离：靠近
+                    ai.vx = dirToPlayer * 4;
+                    ai.aiAction = 'chase';
+                    ai.aiCooldown = 4 + Math.floor(Math.random() * 8);
+                } else {
+                    // 远距离：快速靠近
+                    ai.vx = dirToPlayer * 5;
+                    ai.aiAction = 'chase';
+                    ai.aiCooldown = 2 + Math.floor(Math.random() * 5);
+                }
+
+                // 偶尔跳跃
+                if (Math.random() < 0.015 && ai.y >= ai.groundY && ai.state !== 'jump' &&
+                    ai.state !== 'punch' && ai.state !== 'kick' && ai.state !== 'hurt') {
+                    ai.jump();
+                }
+
+                // 如果AI在走路状态更新
+                if (ai.aiAction === 'chase' || ai.aiAction === 'retreat') {
+                    if (ai.y >= ai.groundY && ai.state !== 'jump' && ai.state !== 'punch' && ai.state !== 'kick' &&
+                        ai.state !== 'hurt') {
+                        ai.state = 'walk';
+                    }
+                }
+
+                // 重置AI动作
+                if (ai.aiCooldown <= 0 && ai.aiAction === 'attack') {
+                    ai.aiAction = 'idle';
+                }
+            }
+
+            function updatePlayerInput() {
+                if (!player || player.state === 'dead') return;
+                if (player.state === 'hurt') return;
+
+                const moving = keys['a'] || keys['d'] || keys['arrowleft'] || keys['arrowright'];
+                let moveDir = 0;
+                if (keys['a'] || keys['arrowleft']) moveDir = -1;
+                if (keys['d'] || keys['arrowright']) moveDir = 1;
+
+                if (moveDir !== 0 && player.state !== 'punch' && player.state !== 'kick') {
+                    player.move(moveDir);
+                } else if (!moving && player.state === 'walk') {
+                    player.stopMove();
+                }
+
+                if ((keys['w'] || keys['arrowup']) && player.state !== 'punch' && player.state !== 'kick') {
+                    player.jump();
+                }
+
+                if (keys['j'] && player.state !== 'punch' && player.state !== 'kick') {
+                    player.startAttack('punch');
+                }
+                if (keys['k'] && player.state !== 'punch' && player.state !== 'kick') {
+                    player.startAttack('kick');
+                }
+
+                // 释放攻击键避免连续触发
+                if (player.state === 'punch' || player.state === 'kick') {
+                    // 攻击中不响应移动
+                }
+            }
+
+            function checkCollisions() {
+                if (!player || !ai) return;
+                if (player.state === 'dead' || ai.state === 'dead') return;
+
+                // 检查player的攻击是否命中ai
+                if (player.attackHitbox && ai.invincible <= 0 && ai.state !== 'dead') {
+                    const hb = player.attackHitbox;
+                    const aiBox = ai.getBodyBox();
+                    if (hb.x < aiBox.x + aiBox.w && hb.x + hb.w > aiBox.x &&
+                        hb.y < aiBox.y + aiBox.h && hb.y + hb.h > aiBox.y) {
+                        const knockDir = player.facingRight ? 1 : -1;
+                        ai.takeDamage(player.attackDamage, knockDir);
+                        player.attackHitbox = null; // 防止重复命中
+                        screenShake = 8;
+                        spawnParticles((player.x + ai.x) / 2, (player.y + ai.y) / 2 - 40,
+                            5, 'rgb(255,255,200)', 6);
+                    }
+                }
+
+                // 检查ai的攻击是否命中player
+                if (ai.attackHitbox && player.invincible <= 0 && player.state !== 'dead') {
+                    const hb = ai.attackHitbox;
+                    const pBox = player.getBodyBox();
+                    if (hb.x < pBox.x + pBox.w && hb.x + hb.w > pBox.x &&
+                        hb.y < pBox.y + pBox.h && hb.y + hb.h > pBox.y) {
+                        const knockDir = ai.facingRight ? 1 : -1;
+                        player.takeDamage(ai.attackDamage, knockDir);
+                        ai.attackHitbox = null;
+                        screenShake = 8;
+                        spawnParticles((player.x + ai.x) / 2, (player.y + ai.y) / 2 - 40,
+                            5, 'rgb(255,255,200)', 6);
+                    }
+                }
+
+                // 身体碰撞（推开）
+                const dx = player.x - ai.x;
+                const dist = Math.abs(dx);
+                const minDist = 28;
+                if (dist < minDist && dist > 0) {
+                    const overlap = minDist - dist;
+                    const pushDir = dx > 0 ? 1 : -1;
+                    player.x += pushDir * overlap * 0.5;
+                    ai.x -= pushDir * overlap * 0.5;
+                }
+            }
+
+            function checkWin() {
+                if (!player || !ai) return;
+                if (player.hp <= 0 && player.state === 'dead' && player.stateTimer <= 55) {
+                    winner = ai.name;
+                    gameState = STATE.END;
+                } else if (ai.hp <= 0 && ai.state === 'dead' && ai.stateTimer <= 55) {
+                    winner = player.name;
+                    gameState = STATE.END;
+                }
+            }
+
+            // 绘制选择界面
+            function drawSelectScreen() {
+                // 背景
+                const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+                bgGrad.addColorStop(0, '#1a1a30');
+                bgGrad.addColorStop(0.5, '#1c1c35');
+                bgGrad.addColorStop(1, '#151528');
+                ctx.fillStyle = bgGrad;
+                ctx.fillRect(0, 0, W, H);
+
+                // 地面
+                ctx.fillStyle = '#2a2a3a';
+                ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+                ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(0, GROUND_Y);
+                ctx.lineTo(W, GROUND_Y);
+                ctx.stroke();
+
+                // 聚光灯效果
+                for (let i = 0; i < 2; i++) {
+                    const cx = i === 0 ? 290 : 710;
+                    const cy = GROUND_Y;
+                    const spotGrad = ctx.createRadialGradient(cx, cy - 20, 20, cx, cy, 200);
+                    spotGrad.addColorStop(0, i === 0 ? 'rgba(240,192,64,0.25)' : 'rgba(64,168,240,0.25)');
+                    spotGrad.addColorStop(0.5, 'rgba(0,0,0,0)');
+                    spotGrad.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle = spotGrad;
+                    ctx.fillRect(cx - 200, cy - 200, 400, 250);
+                }
+
+                // 标题
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 28px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('👇 点击选择你的战士 👇', W / 2, 60);
+
+                // 绘制两个火柴人（较大尺寸用于预览）
+                const previewScale = 1.4;
+                const savedGroundY = GROUND_Y;
+
+                // 涛哥预览
+                ctx.save();
+                const taoPreviewX = 290;
+                const taoPreviewY = GROUND_Y;
+                // 临时调整火柴人位置用于预览
+                const origTaoX = taoGe.x;
+                const origTaoY = taoGe.y;
+                const origTaoState = taoGe.state;
+                taoGe.x = taoPreviewX;
+                taoGe.y = taoPreviewY;
+                taoGe.state = 'idle';
+                taoGe.facingRight = true;
+                taoGe.hp = taoGe.maxHp;
+                taoGe.hurtFlash = 0;
+                taoGe.invincible = 0;
+                // 用更大的线宽绘制
+                const origLineWidth = ctx.lineWidth;
+                ctx.lineWidth = 5;
+                const isHoveredTao = checkHoverSelect(290, GROUND_Y);
+                taoGe.draw(ctx, isHoveredTao);
+                ctx.lineWidth = origLineWidth;
+                // 名字
+                const nameY_tao = taoGe.y - 120;
+                ctx.font = 'bold 32px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
+                ctx.textAlign = 'center';
+                ctx.shadowColor = '#f0c040';
+                ctx.shadowBlur = 20;
+                const taoNameGrad = ctx.createLinearGradient(taoPreviewX - 60, nameY_tao - 20, taoPreviewX + 60, nameY_tao +
+                    10);
+                taoNameGrad.addColorStop(0, '#ffe8a0');
+                taoNameGrad.addColorStop(0.5, '#f0c040');
+                taoNameGrad.addColorStop(1, '#c88020');
+                ctx.fillStyle = taoNameGrad;
+                ctx.fillText('🔥 涛哥 🔥', taoPreviewX, nameY_tao);
+                ctx.shadowBlur = 0;
+                // 选择框
+                if (isHoveredTao) {
+                    ctx.strokeStyle = 'rgba(240,192,64,0.8)';
+                    ctx.lineWidth = 3;
+                    ctx.setLineDash([6, 3]);
+                    ctx.beginPath();
+                    ctx.roundRect(taoPreviewX - 140, taoPreviewY - 200, 280, 270, 20);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+                taoGe.x = origTaoX;
+                taoGe.y = origTaoY;
+                taoGe.state = origTaoState;
+                ctx.restore();
+
+                // 海子哥预览
+                ctx.save();
+                const haiPreviewX = 710;
+                const haiPreviewY = GROUND_Y;
+                const origHaiX = haiZiGe.x;
+                const origHaiY = haiZiGe.y;
+                const origHaiState = haiZiGe.state;
+                haiZiGe.x = haiPreviewX;
+                haiZiGe.y = haiPreviewY;
+                haiZiGe.state = 'idle';
+                haiZiGe.facingRight = false;
+                haiZiGe.hp = haiZiGe.maxHp;
+                haiZiGe.hurtFlash = 0;
+                haiZiGe.invincible = 0;
+                const origLineWidth2 = ctx.lineWidth;
+                ctx.lineWidth = 5;
+                const isHoveredHai = checkHoverSelect(710, GROUND_Y);
+                haiZiGe.draw(ctx, isHoveredHai);
+                ctx.lineWidth = origLineWidth2;
+                const nameY_hai = haiZiGe.y - 120;
+                ctx.font = 'bold 32px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
+                ctx.textAlign = 'center';
+                ctx.shadowColor = '#40a8f0';
+                ctx.shadowBlur = 20;
+                const haiNameGrad = ctx.createLinearGradient(haiPreviewX - 60, nameY_hai - 20, haiPreviewX + 60, nameY_hai +
+                    10);
+                haiNameGrad.addColorStop(0, '#b0e0ff');
+                haiNameGrad.addColorStop(0.5, '#40a8f0');
+                haiNameGrad.addColorStop(1, '#2060b0');
+                ctx.fillStyle = haiNameGrad;
+                ctx.fillText('💧 海子哥 💧', haiPreviewX, nameY_hai);
+                ctx.shadowBlur = 0;
+                if (isHoveredHai) {
+                    ctx.strokeStyle = 'rgba(64,168,240,0.8)';
+                    ctx.lineWidth = 3;
+                    ctx.setLineDash([6, 3]);
+                    ctx.beginPath();
+                    ctx.roundRect(haiPreviewX - 140, haiPreviewY - 200, 280, 270, 20);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+                haiZiGe.x = origHaiX;
+                haiZiGe.y = origHaiY;
+                haiZiGe.state = origHaiState;
+                ctx.restore();
+
+                // VS标志
+                ctx.fillStyle = '#ff6b6b';
+                ctx.font = 'bold 40px "PingFang SC","Microsoft YaHei",sans-serif';
+                ctx.textAlign = 'center';
+                ctx.shadowColor = 'rgba(255,100,100,0.7)';
+                ctx.shadowBlur = 25;
+                ctx.fillText('⚡VS⚡', W / 2, GROUND_Y - 130);
+                ctx.shadowBlur = 0;
+            }
+
+            function checkHoverSelect(cx, groundY) {
+                // 这个在mousemove中已经处理了，这里简化
+                return false; // hover状态通过mousemove实时更新光标即可
+            }
+
+            // 绘制战斗界面
+            function drawFightScreen() {
+                // 背景
+                const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+                bgGrad.addColorStop(0, '#1a1a2e');
+                bgGrad.addColorStop(0.5, '#1e1e35');
+                bgGrad.addColorStop(1, '#181828');
+                ctx.fillStyle = bgGrad;
+                ctx.fillRect(0, 0, W, H);
+
+                // 地面
+                const groundGrad = ctx.createLinearGradient(0, GROUND_Y, 0, H);
+                groundGrad.addColorStop(0, '#3a3a4a');
+                groundGrad.addColorStop(0.15, '#2a2a38');
+                groundGrad.addColorStop(1, '#1a1a28');
+                ctx.fillStyle = groundGrad;
+                ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+
+                // 地面线
+                ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.moveTo(0, GROUND_Y);
+                ctx.lineTo(W, GROUND_Y);
+                ctx.stroke();
+
+                // 地面纹理
+                ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+                ctx.lineWidth = 1;
+                for (let i = 0; i < W; i += 40) {
+                    ctx.beginPath();
+                    ctx.moveTo(i, GROUND_Y + 5);
+                    ctx.lineTo(i + 15, GROUND_Y + 5);
+                    ctx.stroke();
+                }
+
+                // 背景装饰
+                ctx.fillStyle = 'rgba(255,255,255,0.03)';
+                ctx.beginPath();
+                ctx.arc(W / 2, GROUND_Y - 100, 80, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // 绘制火柴人
+                if (player && ai) {
+                    player.draw(ctx);
+                    ai.draw(ctx);
+
+                    // 名字和HP
+                    player.drawNameAndHP(ctx, 0);
+                    ai.drawNameAndHP(ctx, 0);
+                }
+
+                // 粒子
+                drawParticles(ctx);
+
+                // 操作提示（半透明）
+                if (gameState === STATE.FIGHT && player && player.state !== 'dead' && ai && ai.state !== 'dead') {
+                    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+                    ctx.font = '12px "PingFang SC","Microsoft YaHei",sans-serif';
+                    ctx.textAlign = 'center';
+                    const pName = player === taoGe ? '涛哥' : '海子哥';
+                    ctx.fillText(`你正在控制: ${pName}`, W / 2, H - 15);
+                }
+            }
+
+            // 绘制结束界面
+            function drawEndScreen() {
+                // 半透明遮罩
+                ctx.fillStyle = 'rgba(0,0,0,0.65)';
+                ctx.fillRect(0, 0, W, H);
+
+                // 胜利文字
+                const winnerColor = winner === '涛哥' ? '#f0c040' : '#40a8f0';
+                const winnerEmoji = winner === '涛哥' ? '🔥🏆🔥' : '💧🏆💧';
+
+                ctx.fillStyle = winnerColor;
+                ctx.font = 'bold 52px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
+                ctx.textAlign = 'center';
+                ctx.shadowColor = winnerColor;
+                ctx.shadowBlur = 35;
+                ctx.fillText(`${winnerEmoji}`, W / 2, H / 2 - 50);
+                ctx.fillText(`${winner} 获胜！`, W / 2, H / 2 + 10);
+                ctx.shadowBlur = 0;
+
+                // 重新开始按钮
+                const btnX = W / 2 - 110;
+                const btnY = H / 2 + 40;
+                const btnW = 220;
+                const btnH = 55;
+
+                const btnGrad = ctx.createLinearGradient(btnX, btnY, btnX, btnY + btnH);
+                btnGrad.addColorStop(0, '#ff6b6b');
+                btnGrad.addColorStop(1, '#cc3333');
+                ctx.fillStyle = btnGrad;
+                ctx.beginPath();
+                ctx.roundRect(btnX, btnY, btnW, btnH, 28);
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 22px "PingFang SC","Microsoft YaHei",sans-serif';
+                ctx.fillText('🔄 再来一局', W / 2, btnY + 37);
+
+                // 提示
+                ctx.fillStyle = 'rgba(255,255,255,0.6)';
+                ctx.font = '14px "PingFang SC","Microsoft YaHei",sans-serif';
+                ctx.fillText('点击按钮重新开始', W / 2, btnY + btnH + 30);
+            }
+
+            // 主循环
+            function gameLoop() {
+                // 清屏
+                ctx.clearRect(0, 0, W, H);
+
+                // 屏幕震动
+                if (screenShake > 0) {
+                    shakeX = (Math.random() - 0.5) * screenShake;
+                    shakeY = (Math.random() - 0.5) * screenShake;
+                    screenShake *= 0.75;
+                    if (screenShake < 0.5) screenShake = 0;
+                } else {
+                    shakeX = 0;
+                    shakeY = 0;
+                }
+
+                ctx.save();
+                ctx.translate(shakeX, shakeY);
+
+                if (gameState === STATE.SELECT) {
+                    drawSelectScreen();
+                } else if (gameState === STATE.FIGHT) {
+                    updatePlayerInput();
+                    updateAI();
+                    player.update();
+                    ai.update();
+                    checkCollisions();
+                    checkWin();
+                    updateParticles();
+                    drawFightScreen();
+                } else if (gameState === STATE.END) {
+                    updateParticles();
+                    drawFightScreen();
+                    drawEndScreen();
+                }
+
+                ctx.restore();
+
+                requestAnimationFrame(gameLoop);
+            }
+
+            // 初始设置
+            taoGe.reset(220);
+            haiZiGe.reset(780);
+
+            // 启动游戏
+            gameLoop();
+
+            console.log('🔥 火柴人格斗游戏已就绪！');
+            console.log('  👈 涛哥 (金色)  VS  海子哥 (蓝色) 👉');
+            console.log('  点击选择你的战士开始战斗！');
+            console.log('  控制: A/D移动 | W跳跃 | J拳击 | K踢腿');
+        })();
+    </script>
+</body>
+</html>
